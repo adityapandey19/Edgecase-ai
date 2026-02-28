@@ -1,0 +1,9 @@
+EdgeCase started as a simple idea: what if we could quickly check whether something we’re reading or looking at was created by AI? Instead of building a massive machine learning model, we focused on something more practical — understanding patterns.
+
+The system works in layers. On the surface, it looks like a simple website where you paste text or upload an image. Behind that, there’s a backend that actually studies what you give it. For text, it looks at how sentences flow, how repetitive the writing feels, how varied the vocabulary is, and whether the structure feels too consistent. AI writing often sounds polished and balanced, sometimes almost too perfect.
+
+For images, we don’t rely on heavy AI models. Instead, we check clues like whether the image has real camera metadata, whether the resolution looks suspiciously perfect, and whether color distribution or edge patterns seem overly smooth. AI-generated images sometimes miss small imperfections that real cameras naturally produce.
+
+What makes EdgeCase interesting is that it doesn’t just give you a number. It explains why it reached that conclusion. It shows which signals were triggered and how confident it is. That transparency matters because detection systems shouldn’t feel like black boxes.
+
+The goal isn’t to claim perfect accuracy. It’s to build a system that’s explainable, modular, and ready to evolve into something even more powerful.
