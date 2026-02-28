@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>EdgeCase – AI Content Authenticity Verifier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;0,900;1,400;1,700&family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet"/>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  /* Backgrounds — neutral deep black, no purple tint */
+  --bg:         #080808;
+  --bg2:        #0D0D0D;
+  --surface:    #111111;
+  --surface2:   #171717;
+  --border:     #1E1E1E;
+  --border-hi:  #2C2C2C;
+
+  /* Gold — slightly more restrained, warmer midpoint */
+  --gold:       #C9A040;
+  --gold-light: #E0BA5A;
+  --gold-dim:   rgba(201,160,64,0.07);
+  --gold-glow:  rgba(201,160,64,0.13);
+  --gold-grad:  linear-gradient(135deg, #DDB855 0%, #C09038 50%, #9A6E1E 100%);
+
+  /* Purple kept as variables but usage is minimal */
+  --purple:     #5A3D9A;
+  --purple-lo:  #3A2570;
+  --purple-hi:  #7A58C0;
+  --purple-dim: rgba(90,61,154,0.08);
+  --purple-glow:rgba(90,61,154,0.18);
+
+  /* Text — neutral, no purple cast */
+  --text:       #ECEAEA;
+  --text-mid:   #8E8A8A;
+  --text-dim:   #4E4C4C;
+
+  --danger:     #E84060;
+  --warn:       #D49428;
+  --safe:       #3ACA98;
+
+  --font-serif: 'Playfair Display', Georgia, serif;
+  --font-mono:  'IBM Plex Mono', monospace;
+  --r:          4px;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── BACKGROUND ──────────────────────────────────────────────── */
+.bg-orbs {
+  position: fixed; inset: 0;
+  pointer-events: none; z-index: 0; overflow: hidden;
+}
+.orb {
+  position: absolute; border-radius: 50%;
+  filter: blur(100px); opacity: 0.10;
+}
+.orb-1 {
+  width: 600px; height: 600px;
+  background: radial-gradient(circle, #3A2808, transparent 70%);
+  top: -200px; right: -150px;
+  animation: od1 24s ease-in-out infinite alternate;
+}
+.orb-2 {
+  width: 400px; height: 400px;
+  background: radial-gradient(circle, #C09038, transparent 70%);
+  bottom: 10%; left: -100px;
+  animation: od2 30s ease-in-out infinite alternate;
+  opacity: 0.07;
+}
+.orb-3 {
+  width: 300px; height: 300px;
+  background: radial-gradient(circle, #261E06, transparent 70%);
+  top: 40%; left: 50%;
+  animation: od3 36s ease-in-out infinite alternate;
+  opacity: 0.05;
+}
+@keyframes od1 { from{transform:translate(0,0) scale(1)} to{transform:translate(-36px,48px) scale(1.08)} }
+@keyframes od2 { from{transform:translate(0,0) scale(1)} to{transform:translate(48px,-30px) scale(1.12)} }
+@keyframes od3 { from{transform:translate(-50%,-50%) scale(1)} to{transform:translate(-50%,-50%) scale(1.16) rotate(12deg)} }
+
+.bg-grid {
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(201,160,64,0.013) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(201,160,64,0.013) 1px, transparent 1px);
+  background-size: 48px 48px;
+  pointer-events: none; z-index: 0;
+}
+.bg-grain {
+  position: fixed; inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.018'/%3E%3C/svg%3E");
+  pointer-events: none; z-index: 1;
+}
+
+header, main, footer { position: relative; z-index: 2; }
+
+/* ── HEADER ──────────────────────────────────────────────────── */
+header {
+  position: sticky; top: 0; z-index: 100;
+  background: rgba(7,5,15,0.88);
+  backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--border);
+  padding: 0 48px;
+  height: 68px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+header::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0; height: 1px;
+  background: var(--gold-grad); opacity: 0.45;
+}
+
+.logo { display: flex; align-items: center; gap: 14px; }
+.logo-name {
+  font-family: var(--font-serif); font-weight: 700; font-size: 22px;
+  background: var(--gold-grad);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.logo-sep { width: 1px; height: 20px; background: var(--border-hi); }
+.logo-sub { font-size: 10px; color: var(--text-dim); letter-spacing: 0.18em; text-transform: uppercase; font-weight: 300; }
+
+.live-badge {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 10px; color: var(--text-dim);
+  letter-spacing: 0.14em; text-transform: uppercase;
+  padding: 5px 14px; border: 1px solid var(--border);
+  border-radius: 20px; background: var(--surface);
+}
+.live-dot {
+  width: 6px; height: 6px; background: var(--gold);
+  border-radius: 50%; box-shadow: 0 0 4px rgba(201,160,64,0.55);
+  animation: lp 3s ease-in-out infinite;
+}
+@keyframes lp {
+  0%,100%{opacity:1;box-shadow:0 0 4px rgba(201,160,64,0.55)}
+  50%{opacity:.55;box-shadow:0 0 8px rgba(201,160,64,0.22)}
+}
+
+/* ── MAIN ────────────────────────────────────────────────────── */
+main { max-width: 920px; margin: 0 auto; padding: 56px 24px 96px; }
+
+/* ── HERO ────────────────────────────────────────────────────── */
+.hero { margin-bottom: 52px; animation: ru .6s cubic-bezier(.22,1,.36,1) both; }
+@keyframes ru { from{opacity:0;transform:translateY(14px)} to{opacity:1;transform:translateY(0)} }
+
+.hero-tag {
+  display: inline-flex; align-items: center; gap: 10px;
+  font-size: 10px; color: var(--gold);
+  letter-spacing: 0.22em; text-transform: uppercase; margin-bottom: 20px;
+}
+.hero-tag::before,.hero-tag::after {
+  content:''; display:block; width:22px; height:1px;
+  background: var(--gold-grad); opacity: 0.4;
+}
+
+.hero h1 {
+  font-family: var(--font-serif); font-weight: 800;
+  font-size: clamp(30px, 5.5vw, 52px); line-height: 1.1;
+  letter-spacing: -0.3px; margin-bottom: 20px; color: var(--text);
+}
+.gold-text {
+  background: var(--gold-grad);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  font-style: italic;
+}
+.hero p { font-size: 13px; color: var(--text-mid); line-height: 1.8; max-width: 540px; font-weight: 300; }
+
+/* Divider */
+.divider { display: flex; align-items: center; gap: 16px; margin-bottom: 36px; animation: ru .7s .05s cubic-bezier(.22,1,.36,1) both; }
+.divider-line { flex:1; height:1px; background:var(--border); }
+.divider-gem {
+  width:7px; height:7px; background:var(--gold);
+  transform:rotate(45deg); box-shadow:0 0 5px rgba(201,160,64,0.18); flex-shrink:0;
+}
+
+/* ── TABS ────────────────────────────────────────────────────── */
+.tabs-wrap { margin-bottom: 28px; animation: ru .7s .1s cubic-bezier(.22,1,.36,1) both; }
+.tabs {
+  display: inline-flex; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px; gap: 4px;
+}
+.tab {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--text-dim); background: none; border: none; cursor: pointer;
+  padding: 10px 22px; border-radius: 4px;
+  display: flex; align-items: center; gap: 8px;
+  transition: color .2s, background .2s, box-shadow .2s;
+}
+.tab:hover { color: var(--text-mid); }
+.tab.active {
+  background: var(--bg2); color: var(--gold-light);
+  box-shadow: inset 0 0 0 1px var(--border-hi);
+}
+
+/* ── PANELS ──────────────────────────────────────────────────── */
+.panel { display: none; }
+.panel.active { display: block; animation: ru .4s cubic-bezier(.22,1,.36,1) both; }
+
+/* ── CARD ────────────────────────────────────────────────────── */
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r); position: relative; overflow: hidden;
+}
+.card::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(201,160,64,0.10), transparent);
+  pointer-events: none;
+}
+
+/* ── INPUT WRAP ──────────────────────────────────────────────── */
+.input-wrap { padding: 28px; margin-bottom: 16px; }
+
+.field-label {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 10px; color: var(--gold); letter-spacing: 0.2em;
+  text-transform: uppercase; margin-bottom: 14px;
+}
+.field-label-line { flex:1; height:1px; background:var(--border); }
+
+textarea {
+  width: 100%; background: var(--bg2);
+  border: 1px solid var(--border); border-radius: var(--r);
+  color: var(--text); font-family: var(--font-mono);
+  font-size: 13px; font-weight: 300; line-height: 1.75;
+  padding: 18px 20px; resize: vertical; min-height: 190px;
+  outline: none; transition: border-color .25s, box-shadow .25s;
+}
+textarea::placeholder { color: var(--text-dim); font-style: italic; }
+textarea:focus {
+  border-color: var(--border-hi);
+  box-shadow: 0 0 0 2px rgba(201,160,64,0.07);
+}
+
+.char-row { display: flex; justify-content: flex-end; margin-top: 8px; font-size: 10px; color: var(--text-dim); }
+
+/* ── DROP ZONE ───────────────────────────────────────────────── */
+.drop-zone {
+  width: 100%; min-height: 210px; background: var(--bg2);
+  border: 1px dashed var(--border-hi); border-radius: var(--r);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; cursor: pointer; position: relative; overflow: hidden;
+  transition: border-color .25s, background .25s, box-shadow .25s;
+}
+.drop-zone:hover,.drop-zone.drag-over {
+  border-color: var(--gold); background: rgba(201,160,64,.03);
+  box-shadow: inset 0 0 20px rgba(201,160,64,.03), 0 0 0 1px rgba(201,160,64,.08);
+}
+.drop-zone input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+.drop-icon-ring {
+  width: 56px; height: 56px; border: 1px solid var(--border-hi);
+  border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 22px; background: var(--surface); color: var(--gold);
+  transition: box-shadow .25s, border-color .25s;
+}
+.drop-zone:hover .drop-icon-ring,.drop-zone.drag-over .drop-icon-ring {
+  border-color: var(--gold); box-shadow: 0 0 10px rgba(201,160,64,0.10);
+}
+
+.drop-hint { font-size: 12px; color: var(--text-dim); text-align: center; line-height: 1.7; font-weight: 300; }
+.drop-hint strong { color: var(--gold-light); font-weight: 400; }
+
+.img-prev { width: 100%; max-height: 260px; object-fit: contain; border-radius: var(--r); display: none; }
+.img-prev.vis { display: block; }
+
+/* ── BUTTON ──────────────────────────────────────────────────── */
+.btn-go {
+  width: 100%; background: var(--gold-grad);
+  color: #140E00; border: none; border-radius: var(--r);
+  font-family: var(--font-mono); font-weight: 500; font-size: 12px;
+  letter-spacing: 0.20em; text-transform: uppercase;
+  padding: 16px 32px; cursor: pointer;
+  position: relative; overflow: hidden;
+  transition: opacity .2s, transform .15s, box-shadow .25s;
+  box-shadow: 0 2px 16px rgba(201,160,64,.14);
+  margin-bottom: 24px;
+}
+.btn-go:hover:not(:disabled) { opacity:.92; transform:translateY(-1px); box-shadow:0 4px 22px rgba(201,160,64,.20); }
+.btn-go:active:not(:disabled) { transform:translateY(0); }
+.btn-go:disabled { opacity:.35; cursor:not-allowed; box-shadow:none; }
+.btn-go::after {
+  content:''; position:absolute; inset:0;
+  background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.14) 50%,transparent 65%);
+  transform:translateX(-100%); transition:transform .65s ease;
+}
+.btn-go:not(:disabled):hover::after { transform:translateX(100%); }
+
+/* ── LOADING ─────────────────────────────────────────────────── */
+.load-box { display:none; text-align:center; padding:48px 32px; margin-bottom:24px; }
+.load-box.vis { display:block; animation: ru .3s ease both; }
+
+.spin-ring { width:40px; height:40px; margin:0 auto 20px; position:relative; }
+.spin-ring::before,.spin-ring::after {
+  content:''; position:absolute; inset:0; border-radius:50%; border:1.5px solid transparent;
+}
+.spin-ring::before { border-top-color:var(--gold); animation: sp 1s linear infinite; }
+.spin-ring::after  { border-top-color:rgba(201,160,64,0.22); border-right-color:rgba(201,160,64,0.22); animation: sp 1s linear infinite; opacity:.5; transform:rotate(60deg); }
+@keyframes sp { to{transform:rotate(360deg)} }
+
+.load-title { font-family:var(--font-serif); font-size:16px; color:var(--text); margin-bottom:8px; font-style:italic; }
+.load-sub   { font-size:11px; color:var(--text-dim); letter-spacing:.08em; font-weight:300; }
+
+/* ── ERROR ───────────────────────────────────────────────────── */
+.err-box {
+  display:none; padding:18px 22px; margin-bottom:24px;
+  background:rgba(255,68,102,.06); border:1px solid rgba(255,68,102,.2);
+  border-radius:var(--r); font-size:12px; color:var(--danger); line-height:1.65; font-weight:300; gap:12px;
+}
+.err-box.vis { display:flex; }
+.err-ico { flex-shrink:0; font-size:15px; margin-top:1px; }
+
+/* ── RESULTS ─────────────────────────────────────────────────── */
+.results { display:none; }
+.results.vis { display:block; animation: ru .5s cubic-bezier(.22,1,.36,1) both; }
+
+.res-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; }
+.res-eyebrow {
+  font-size:10px; color:var(--gold); letter-spacing:.22em; text-transform:uppercase;
+  display:flex; align-items:center; gap:10px;
+}
+.res-eyebrow::before { content:''; display:block; width:16px; height:1px; background:var(--gold-grad); opacity:.4; }
+.res-ts { font-size:10px; color:var(--text-dim); }
+
+/* Verdict card */
+.verdict-card { padding:36px; margin-bottom:16px; display:grid; grid-template-columns:1fr auto; gap:32px; align-items:center; }
+.v-kicker { font-size:10px; color:var(--text-dim); letter-spacing:.2em; text-transform:uppercase; margin-bottom:10px; }
+.v-pct {
+  font-family:var(--font-serif); font-weight:800;
+  font-size:clamp(44px,8vw,68px); line-height:.95; letter-spacing:-1.5px;
+  transition:color .4s; margin-bottom:12px;
+}
+.v-stmt {
+  font-size:12px; color:var(--text-mid); line-height:1.6; font-weight:300; font-style:italic;
+  border-left:2px solid var(--border-hi); padding-left:14px; max-width:340px;
+}
+
+/* Ring */
+.ring-wrap { position:relative; width:110px; height:110px; flex-shrink:0; }
+.ring-wrap svg { transform:rotate(-90deg); width:100%; height:100%; }
+.ring-track { fill:none; stroke:var(--border-hi); stroke-width:5; }
+.ring-prog {
+  fill:none; stroke-width:5; stroke-linecap:round;
+  stroke-dasharray:283; stroke-dashoffset:283;
+  transition:stroke-dashoffset 1.2s cubic-bezier(.34,1.26,.64,1), stroke .4s;
+  filter:drop-shadow(0 0 2px currentColor);
+  opacity: 0.85;
+}
+.ring-inner { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+.ring-n { font-family:var(--font-serif); font-weight:700; font-size:24px; line-height:1; transition:color .4s; }
+.ring-lbl { font-size:9px; color:var(--text-dim); letter-spacing:.12em; text-transform:uppercase; margin-top:3px; font-weight:300; }
+
+/* Metrics */
+.metrics-row { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }
+.m-card { padding:22px 24px; }
+.m-lbl { font-size:10px; color:var(--gold); letter-spacing:.18em; text-transform:uppercase; margin-bottom:14px; }
+.m-track { height:3px; background:var(--border-hi); border-radius:2px; overflow:hidden; margin-bottom:12px; }
+.m-fill  { height:100%; border-radius:2px; width:0%; transition:width 1.3s cubic-bezier(.34,1.26,.64,1); }
+.m-val   { font-family:var(--font-serif); font-size:30px; font-weight:700; letter-spacing:-0.5px; line-height:1; }
+
+/* Explanation */
+.expl-card { padding:26px 28px; margin-bottom:16px; }
+.sec-title {
+  font-size:10px; color:var(--gold); letter-spacing:.22em; text-transform:uppercase;
+  margin-bottom:16px; display:flex; align-items:center; gap:12px;
+}
+.sec-title::after { content:''; flex:1; height:1px; background:linear-gradient(to right, var(--border-hi), transparent); }
+.expl-text { font-size:13px; color:var(--text-mid); line-height:1.85; font-weight:300; }
+
+/* Tags */
+.tags-card { padding:26px 28px; }
+.tags-wrap { display:flex; flex-wrap:wrap; gap:8px; }
+.rtag { font-size:11px; font-family:var(--font-mono); font-weight:300; letter-spacing:.07em; padding:6px 13px; border-radius:3px; border:1px solid; animation:tp .3s ease both; }
+@keyframes tp { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
+.rh { color:var(--danger); border-color:rgba(255,68,102,.3); background:rgba(255,68,102,.06); }
+.rm { color:var(--warn);   border-color:rgba(240,160,48,.3);  background:rgba(240,160,48,.06); }
+.rl { color:var(--safe);   border-color:rgba(68,221,170,.3);  background:rgba(68,221,170,.06); }
+
+/* ── FOOTER ──────────────────────────────────────────────────── */
+footer {
+  position:relative; z-index:2;
+  border-top:1px solid var(--border);
+  padding:24px 48px;
+  display:flex; align-items:center; justify-content:space-between;
+  font-size:10px; color:var(--text-dim); letter-spacing:.1em;
+}
+footer::before {
+  content:''; position:absolute; top:0; left:0; right:0; height:1px;
+  background:linear-gradient(90deg,transparent,rgba(201,160,64,0.10),transparent);
+}
+.f-brand { display:flex; align-items:center; gap:10px; }
+.f-logo { font-family:var(--font-serif); font-size:14px; font-weight:700; background:var(--gold-grad); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+.f-links { display:flex; gap:24px; }
+.f-links span { cursor:default; transition:color .2s; }
+.f-links span:hover { color:var(--gold-light); }
+
+/* ── RESPONSIVE ──────────────────────────────────────────────── */
+@media (max-width:640px) {
+  header { padding:0 20px; }
+  main { padding:32px 16px 72px; }
+  .verdict-card { grid-template-columns:1fr; }
+  .ring-wrap { display:none; }
+  .metrics-row { grid-template-columns:1fr; }
+  footer { padding:20px; flex-direction:column; gap:14px; text-align:center; }
+  .f-links { justify-content:center; }
+}
+</style>
+</head>
+<body>
+
+<!-- BG -->
+<div class="bg-orbs">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+</div>
+<div class="bg-grid"></div>
+<div class="bg-grain"></div>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <span class="logo-name">EdgeCase</span>
+    <div class="logo-sep"></div>
+    <span class="logo-sub">Authenticity Verifier</span>
+  </div>
+  <div class="live-badge"><span class="live-dot"></span><span>System Online</span></div>
+</header>
+
+<!-- MAIN -->
+<main>
+
+  <section class="hero">
+    <div class="hero-tag">AI Content Authenticity Verifier</div>
+    <h1>Detect the <span class="gold-text">edge</span> between<br/>human and machine.</h1>
+    <p>Submit text or images for probabilistic analysis. EdgeCase evaluates linguistic patterns, generation artifacts, and statistical anomalies to produce a confidence-scored authenticity report.</p>
+  </section>
+
+  <div class="divider">
+    <div class="divider-line"></div>
+    <div class="divider-gem"></div>
+    <div class="divider-line"></div>
+  </div>
+
+  <!-- TABS -->
+  <div class="tabs-wrap">
+    <div class="tabs" role="tablist">
+      <button class="tab active" role="tab" data-target="tp-text" onclick="switchTab(this)">
+        <span>◈</span> Text Analyzer
+      </button>
+      <button class="tab" role="tab" data-target="tp-img" onclick="switchTab(this)">
+        <span>◫</span> Image Analyzer
+      </button>
+    </div>
+  </div>
+
+  <!-- TEXT PANEL -->
+  <div id="tp-text" class="panel active" role="tabpanel">
+    <div class="card input-wrap">
+      <div class="field-label">Input Text <span class="field-label-line"></span></div>
+      <textarea id="txt" placeholder="Paste or type content to analyze for AI generation patterns…&#10;&#10;Minimum 50 characters recommended for accurate results." maxlength="10000" oninput="cc()"></textarea>
+      <div class="char-row"><span id="cnt">0</span>&nbsp;/ 10,000</div>
+    </div>
+    <button class="btn-go" id="tbtn" onclick="doText()">◈ &nbsp;&nbsp; Run Analysis</button>
+    <div id="tload" class="card load-box">
+      <div class="spin-ring"></div>
+      <div class="load-title">Analysing text patterns…</div>
+      <div class="load-sub">Evaluating perplexity · burstiness · semantic structure</div>
+    </div>
+    <div id="terr" class="card err-box"><span class="err-ico">⚠</span><span id="terrmsg"></span></div>
+
+    <div id="tres" class="results">
+      <div class="res-head">
+        <div class="res-eyebrow">Analysis Report</div>
+        <div class="res-ts" id="tts"></div>
+      </div>
+      <div class="card verdict-card">
+        <div>
+          <div class="v-kicker">AI Generation Probability</div>
+          <div class="v-pct" id="tpct">—</div>
+          <div class="v-stmt" id="tstmt"></div>
+        </div>
+        <div class="ring-wrap">
+          <svg viewBox="0 0 100 100">
+            <circle class="ring-track" cx="50" cy="50" r="45"/>
+            <circle class="ring-prog" id="tring" cx="50" cy="50" r="45"/>
+          </svg>
+          <div class="ring-inner">
+            <span class="ring-n" id="tringn">0%</span>
+            <span class="ring-lbl">Prob</span>
+          </div>
+        </div>
+      </div>
+      <div class="metrics-row">
+        <div class="card m-card">
+          <div class="m-lbl">Confidence Score</div>
+          <div class="m-track"><div class="m-fill" id="tcbar" style="background:var(--gold-grad)"></div></div>
+          <div class="m-val" id="tcval" style="color:var(--gold-light)">—</div>
+        </div>
+        <div class="card m-card">
+          <div class="m-lbl">Risk Level</div>
+          <div class="m-track"><div class="m-fill" id="trbar"></div></div>
+          <div class="m-val" id="trval">—</div>
+        </div>
+      </div>
+      <div class="card expl-card">
+        <div class="sec-title">Model Explanation</div>
+        <div class="expl-text" id="texpl"></div>
+      </div>
+      <div class="card tags-card">
+        <div class="sec-title">Risk Signals</div>
+        <div class="tags-wrap" id="ttags"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- IMAGE PANEL -->
+  <div id="tp-img" class="panel" role="tabpanel">
+    <div class="card input-wrap">
+      <div class="field-label">Upload Image <span class="field-label-line"></span></div>
+      <div class="drop-zone" id="dz" ondragover="dOver(event)" ondragleave="dLeave()" ondrop="dDrop(event)">
+        <input type="file" accept="image/*" id="ifile" onchange="fSel(event)"/>
+        <img class="img-prev" id="iprev" alt="Preview"/>
+        <div id="dph">
+          <div class="drop-icon-ring">◫</div>
+          <div class="drop-hint"><strong>Click to upload</strong> or drag & drop<br/>PNG · JPG · WEBP — Max 10 MB</div>
+        </div>
+      </div>
+    </div>
+    <button class="btn-go" id="ibtn" onclick="doImg()" disabled>◫ &nbsp;&nbsp; Run Analysis</button>
+    <div id="iload" class="card load-box">
+      <div class="spin-ring"></div>
+      <div class="load-title">Scanning image artifacts…</div>
+      <div class="load-sub">Analysing compression signatures · GAN fingerprints · metadata</div>
+    </div>
+    <div id="ierr" class="card err-box"><span class="err-ico">⚠</span><span id="ierrmsg"></span></div>
+
+    <div id="ires" class="results">
+      <div class="res-head">
+        <div class="res-eyebrow">Image Report</div>
+        <div class="res-ts" id="its"></div>
+      </div>
+      <div class="card verdict-card">
+        <div>
+          <div class="v-kicker">AI Generation Probability</div>
+          <div class="v-pct" id="ipct">—</div>
+          <div class="v-stmt" id="istmt"></div>
+        </div>
+        <div class="ring-wrap">
+          <svg viewBox="0 0 100 100">
+            <circle class="ring-track" cx="50" cy="50" r="45"/>
+            <circle class="ring-prog" id="iring" cx="50" cy="50" r="45"/>
+          </svg>
+          <div class="ring-inner">
+            <span class="ring-n" id="iringn">0%</span>
+            <span class="ring-lbl">Prob</span>
+          </div>
+        </div>
+      </div>
+      <div class="metrics-row">
+        <div class="card m-card">
+          <div class="m-lbl">Confidence Score</div>
+          <div class="m-track"><div class="m-fill" id="icbar" style="background:var(--gold-grad)"></div></div>
+          <div class="m-val" id="icval" style="color:var(--gold-light)">—</div>
+        </div>
+        <div class="card m-card">
+          <div class="m-lbl">Risk Level</div>
+          <div class="m-track"><div class="m-fill" id="irbar"></div></div>
+          <div class="m-val" id="irval">—</div>
+        </div>
+      </div>
+      <div class="card expl-card">
+        <div class="sec-title">Model Explanation</div>
+        <div class="expl-text" id="iexpl"></div>
+      </div>
+      <div class="card tags-card">
+        <div class="sec-title">Risk Signals</div>
+        <div class="tags-wrap" id="itags"></div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<!-- FOOTER -->
+<footer>
+  <div class="f-brand">
+    <span class="f-logo">EdgeCase</span>
+    <span style="color:var(--border-hi)">·</span>
+    <span>MVP v1.0</span>
+  </div>
+  <div class="f-links">
+    <span>Docs</span><span>API</span><span>Privacy</span>
+  </div>
+</footer>
+
+<script>
+// ── CHANGED: Backend base URL — update if Flask runs on a different port ──
+const API_BASE = 'http://127.0.0.1:8000';
+
+/* ── Helpers ─────────────────────────────────────────────────────────────── */
+const $ = id => document.getElementById(id);
+const now = () => new Date().toLocaleTimeString('en-US', { hour12: false });
+
+function risk(p) {
+  if (p >= 75) return { label: 'HIGH', color: 'var(--danger)' };
+  if (p >= 40) return { label: 'MED',  color: 'var(--warn)'   };
+  return             { label: 'LOW',  color: 'var(--safe)'   };
+}
+
+// ── CHANGED: tag classifier updated to match real backend signal labels ────
+function tagCls(t) {
+  const hi = [
+    'no exif', 'gan fingerprint', 'low perplexity', 'uniform burstiness',
+    'metadata stripped', 'symmetric noise', 'histogram clipping',
+    'low sentence variance', 'uniform sentence length'
+  ];
+  const md = [
+    'repetitive', 'ela anomaly', 'unusual colour', 'abnormal edge',
+    'token probability', 'moderate punctuation', 'formal vocabulary',
+    'ai-typical image'
+  ];
+  const l = t.toLowerCase();
+  return hi.some(k => l.includes(k)) ? 'rtag rh'
+       : md.some(k => l.includes(k)) ? 'rtag rm'
+       : 'rtag rl';
+}
+
+/* ── Tab switching (unchanged) ───────────────────────────────────────────── */
+function switchTab(b) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  b.classList.add('active');
+  $(b.dataset.target).classList.add('active');
+}
+
+/* ── Char counter (unchanged) ────────────────────────────────────────────── */
+function cc() { $('cnt').textContent = $('txt').value.length; }
+
+/* ── Render results (unchanged) ──────────────────────────────────────────── */
+function render(pfx, d) {
+  const prob = Math.round(d.probability);
+  const conf = Math.round(d.confidence);
+  const r    = risk(prob);
+  const C    = 283;
+
+  $(pfx + 'pct').textContent = prob + '%';
+  $(pfx + 'pct').style.color = r.color;
+
+  $(pfx + 'stmt').textContent =
+    prob >= 75 ? 'High likelihood of AI-generated content detected.'
+  : prob >= 40 ? 'Inconclusive — mixed human and AI signals present.'
+  :              'Content appears consistent with human authorship.';
+
+  const ring = $(pfx + 'ring');
+  ring.style.stroke = r.color;
+  setTimeout(() => { ring.style.strokeDashoffset = C - (prob / 100) * C; }, 60);
+  $(pfx + 'ringn').textContent = prob + '%';
+  $(pfx + 'ringn').style.color = r.color;
+
+  setTimeout(() => {
+    $(pfx + 'cbar').style.width = conf + '%';
+    $(pfx + 'rbar').style.width = prob + '%';
+  }, 80);
+  $(pfx + 'cval').textContent    = conf + '%';
+  $(pfx + 'rbar').style.background = r.color;
+  $(pfx + 'rval').textContent    = r.label;
+  $(pfx + 'rval').style.color    = r.color;
+
+  $(pfx + 'expl').textContent = d.explanation;
+
+  const wrap = $(pfx + 'tags');
+  wrap.innerHTML = '';
+  d.riskTags.forEach((tag, i) => {
+    const el = document.createElement('span');
+    el.className          = tagCls(tag);
+    el.textContent        = tag;
+    el.style.animationDelay = `${i * 0.07}s`;
+    wrap.appendChild(el);
+  });
+
+  $(pfx + 'ts').textContent = now();
+  $(pfx + 'res').classList.add('vis');
+}
+
+// ── CHANGED: Centralised API error parser ─────────────────────────────────
+// Reads { "error": "..." } from Flask error responses and surfaces the
+// message to the user. Falls back to HTTP status text for unexpected cases.
+async function parseApiError(response) {
+  try {
+    const body = await response.json();
+    return body.error || `Server error ${response.status}: ${response.statusText}`;
+  } catch {
+    return `Server error ${response.status}: ${response.statusText}`;
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   TEXT FLOW
+   ════════════════════════════════════════════════════════════════════════════ */
+
+// ── CHANGED: real fetch — no mock ─────────────────────────────────────────
+async function doText() {
+  const val = $('txt').value.trim();
+
+  // Client-side length guard (backend also validates at 20 chars)
+  if (val.length < 20) {
+    showErr('t', 'Please enter at least 20 characters to analyse.');
+    return;
+  }
+
+  setLoad('t', true);
+  hideErr('t');
+  $('tres').classList.remove('vis');
+
+  try {
+    const response = await fetch(`${API_BASE}/analyze-text`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ text: val }),
+    });
+
+    // ── CHANGED: debug log ─────────────────────────────────────────────
+    console.log('[EdgeCase] POST /analyze-text →', response.status);
+
+    if (!response.ok) {
+      const msg = await parseApiError(response);
+      showErr('t', msg);
+      return;
+    }
+
+    const data = await response.json();
+
+    // ── CHANGED: debug log ─────────────────────────────────────────────
+    console.log('[EdgeCase] /analyze-text response:', data);
+
+    render('t', data);
+
+  } catch (e) {
+    // Network-level failure (server down, CORS hard block, etc.)
+    console.error('[EdgeCase] /analyze-text fetch error:', e);
+    showErr('t', 'Cannot reach the backend. Make sure python main.py is running on port 8000.');
+  } finally {
+    setLoad('t', false);
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   IMAGE FLOW
+   ════════════════════════════════════════════════════════════════════════════ */
+
+// ── CHANGED: store the raw File object, not base64 ────────────────────────
+// We send multipart/form-data to the backend, so we need the File directly.
+// Base64 preview is still generated via FileReader for the <img> tag.
+let selectedFile = null;   // raw File object for FormData upload
+
+function fSel(e)  { if (e.target.files[0]) loadImg(e.target.files[0]); }
+function dOver(e) { e.preventDefault(); $('dz').classList.add('drag-over'); }
+function dLeave() { $('dz').classList.remove('drag-over'); }
+function dDrop(e) {
+  e.preventDefault();
+  $('dz').classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith('image/')) loadImg(f);
+}
+
+// ── CHANGED: store File ref + generate preview separately ─────────────────
+function loadImg(file) {
+  // Client-side size guard (backend enforces 10 MB via MAX_CONTENT_LENGTH)
+  if (file.size > 10 * 1024 * 1024) {
+    showErr('i', 'File too large. Please upload an image under 10 MB.');
+    return;
+  }
+
+  // Store the raw File for the fetch FormData
+  selectedFile = file;
+
+  // Generate a local preview URL without converting to base64
+  const previewUrl = URL.createObjectURL(file);
+  const prev = $('iprev');
+  prev.src = previewUrl;
+  prev.classList.add('vis');
+
+  $('dph').style.display = 'none';
+  $('ibtn').disabled = false;
+  $('ires').classList.remove('vis');
+  hideErr('i');
+}
+
+// ── CHANGED: real fetch using FormData — no mock, no base64 body ──────────
+async function doImg() {
+  if (!selectedFile) return;
+
+  setLoad('i', true);
+  hideErr('i');
+  $('ires').classList.remove('vis');
+
+  try {
+    // Build multipart/form-data — do NOT set Content-Type header manually;
+    // the browser adds it automatically with the correct boundary string.
+    const form = new FormData();
+    form.append('file', selectedFile, selectedFile.name);
+
+    const response = await fetch(`${API_BASE}/analyze-image`, {
+      method: 'POST',
+      body:   form,
+      // ── CHANGED: no Content-Type header — let the browser set it ──────
+    });
+
+    // ── CHANGED: debug log ─────────────────────────────────────────────
+    console.log('[EdgeCase] POST /analyze-image →', response.status);
+
+    if (!response.ok) {
+      const msg = await parseApiError(response);
+      showErr('i', msg);
+      return;
+    }
+
+    const data = await response.json();
+
+    // ── CHANGED: debug log ─────────────────────────────────────────────
+    console.log('[EdgeCase] /analyze-image response:', data);
+
+    render('i', data);
+
+  } catch (e) {
+    // Network-level failure
+    console.error('[EdgeCase] /analyze-image fetch error:', e);
+    showErr('i', 'Cannot reach the backend. Make sure python main.py is running on port 8000.');
+  } finally {
+    setLoad('i', false);
+  }
+}
+
+/* ── State helpers (unchanged) ───────────────────────────────────────────── */
+function setLoad(p, on) { $(p + 'load').classList.toggle('vis', on); $(p + 'btn').disabled = on; }
+function showErr(p, m)  { $(p + 'errmsg').textContent = m; $(p + 'err').classList.add('vis'); }
+function hideErr(p)     { $(p + 'err').classList.remove('vis'); }
+</script>
+</body>
+</html>
